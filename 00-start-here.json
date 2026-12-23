@@ -1,0 +1,144 @@
+{
+  "name": "Slip2Go · 00 · Test QR orders (offline)",
+  "nodes": [
+    {
+      "id": "c0d8c049-1270-4bb1-acac-c9392ad7d415",
+      "name": "Start test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        160
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "dbbe61c5-5f21-4b42-8a1d-f41292d61974",
+      "name": "Sample orders",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        252,
+        160
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// เปลี่ยน expectedAmount ของ DEMO-2 เป็น 199 แล้วกด Execute workflow อีกครั้ง\nreturn [\n  {json:{orderId:'DEMO-1',expectedAmount:199,paidAmount:199,used:false}},\n  {json:{orderId:'DEMO-2',expectedAmount:250,paidAmount:199,used:false}},\n  {json:{orderId:'DEMO-3',expectedAmount:199,paidAmount:199,used:true}},\n];"
+      }
+    },
+    {
+      "id": "e5369d3e-f28d-48b0-820e-783abb9db385",
+      "name": "Build QR request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        504,
+        160
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $input.all().map(({json:order})=>({json:{\n  ...order,\n  request:{payload:{\n    qrCode:'DEMO-QR-'+order.orderId,\n    checkCondition:{\n      checkDuplicate:true,\n      checkAmount:{type:'eq', amount:Number(order.expectedAmount).toFixed(2)}\n    }\n  }}\n}}));"
+      }
+    },
+    {
+      "id": "2be16cf9-b8af-41d2-943b-45241875a510",
+      "name": "Simulate Slip2Go",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        756,
+        160
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Synthetic receipts only. No HTTP node and no credentials.\nreturn $input.all().map(({json:order})=>{\n  const checks=order.request.payload.checkCondition;\n  const code=checks.checkDuplicate && order.used?'200501':\n    Number(checks.checkAmount.amount)!==order.paidAmount?'200402':'200200';\n  const message={'200200':'Slip is valid.','200402':'Transfer Amount Not Match.','200501':'Slip is Duplicated.'}[code];\n  return {json:{orderId:order.orderId,request:order.request,\n    response:{code,message,data:{amount:order.paidAmount,transRef:'SAMPLE-'+order.orderId}}}};\n});"
+      }
+    },
+    {
+      "id": "31093fbf-98cc-400f-9ef0-8d14bc66c70b",
+      "name": "Review outcomes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1008,
+        160
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $input.all().map(({json:item})=>({json:{\n  simulation:true,orderId:item.orderId,\n  state:({'200200':'valid','200402':'amount_mismatch','200501':'duplicate'})[item.response.code] || 'review',\n  code:item.response.code,request:item.request,response:item.response,\n}}));"
+      }
+    },
+    {
+      "id": "2bd15721-51f8-46eb-995a-4f5bb642967c",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "name": "Start here",
+      "position": [
+        -20,
+        -120
+      ],
+      "parameters": {
+        "width": 1110,
+        "height": 210,
+        "color": 4,
+        "content": "## Slip2Go · ลองตรวจ 3 ออเดอร์ด้วยข้อมูลจำลอง\nกด **Execute workflow** แล้วเปิด **Review outcomes → Output** เพื่อดู valid, amount_mismatch และ duplicate\n\nลองเปลี่ยน expectedAmount ของ DEMO-2 ใน Sample orders จาก 250 เป็น 199 แล้วรันใหม่\n\nตัวอย่างนี้ไม่ส่ง API ไม่ใช้ Secret Key และไม่เปลี่ยนสถานะออเดอร์จริง"
+      }
+    }
+  ],
+  "connections": {
+    "Start test": {
+      "main": [
+        [
+          {
+            "node": "Sample orders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sample orders": {
+      "main": [
+        [
+          {
+            "node": "Build QR request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build QR request": {
+      "main": [
+        [
+          {
+            "node": "Simulate Slip2Go",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simulate Slip2Go": {
+      "main": [
+        [
+          {
+            "node": "Review outcomes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Bangkok",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  },
+  "pinData": {},
+  "tags": []
+}
