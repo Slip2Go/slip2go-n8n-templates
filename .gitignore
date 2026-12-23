@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+*.log
+*.zip
+.DS_Store
+.idea/
+.vscode/
+node_modules/
+private/
+.n8n/
+credentials*.json
