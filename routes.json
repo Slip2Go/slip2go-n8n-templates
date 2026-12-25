@@ -1,0 +1,117 @@
+{
+  "qr-code": {
+    "method": "POST",
+    "path": "/api/verify-slip/qr-code/info",
+    "kind": "json",
+    "example": {
+      "payload": {
+        "qrCode": "REPLACE_QR_TEXT",
+        "checkCondition": {
+          "checkDuplicate": true,
+          "checkAmount": {
+            "type": "eq",
+            "amount": "199.00"
+          }
+        }
+      }
+    }
+  },
+  "image": {
+    "method": "POST",
+    "path": "/api/verify-slip/qr-image/info",
+    "kind": "file",
+    "example": {
+      "checkDuplicate": true
+    }
+  },
+  "image-url": {
+    "method": "POST",
+    "path": "/api/verify-slip/qr-image-link/info",
+    "kind": "json",
+    "example": {
+      "payload": {
+        "imageUrl": "https://example.invalid/receipt.png"
+      }
+    }
+  },
+  "base64": {
+    "method": "POST",
+    "path": "/api/verify-slip/qr-base64/info",
+    "kind": "json",
+    "example": {
+      "payload": {
+        "imageBase64": "data:image/png;base64,UkVQTEFDRQ=="
+      }
+    }
+  },
+  "queue": {
+    "method": "POST",
+    "path": "/api/queue/verify-slip/qr-code",
+    "kind": "json",
+    "example": {
+      "payload": {
+        "qrCode": "REPLACE_QR_TEXT",
+        "checkCondition": {
+          "checkDuplicate": true
+        }
+      }
+    }
+  },
+  "truemoney-qr": {
+    "method": "POST",
+    "path": "/api/verify-slip/truemoney/qr-code",
+    "kind": "json",
+    "example": {
+      "payload": {
+        "qrCode": "REPLACE_WALLET_QR",
+        "checkCondition": {
+          "checkDuplicate": true
+        }
+      }
+    }
+  },
+  "truemoney-image": {
+    "method": "POST",
+    "path": "/api/verify-slip/truemoney/image",
+    "kind": "file",
+    "example": {
+      "checkDuplicate": true
+    }
+  },
+  "promptpay-qr": {
+    "method": "POST",
+    "path": "/api/qr-payment/generate-qr-code",
+    "kind": "json",
+    "example": {
+      "promptPayType": "phone_number",
+      "promptPayCode": "REPLACE_ID",
+      "accountName": "REPLACE_NAME",
+      "amount": "199.00"
+    }
+  },
+  "promptpay-qr-url": {
+    "method": "POST",
+    "path": "/api/qr-payment/generate-qr-image-link",
+    "kind": "json",
+    "example": {
+      "promptPayType": "phone_number",
+      "promptPayCode": "REPLACE_ID",
+      "accountName": "REPLACE_NAME",
+      "amount": "199.00"
+    }
+  },
+  "slip-history": {
+    "method": "GET",
+    "path": "/api/verify-slip/{referenceId}",
+    "kind": "get",
+    "example": {
+      "referenceId": "REPLACE_REFERENCE"
+    }
+  },
+  "account-info": {
+    "method": "GET",
+    "path": "/api/account/info",
+    "kind": "get",
+    "example": {}
+  }
+}

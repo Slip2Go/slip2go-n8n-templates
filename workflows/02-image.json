@@ -1,0 +1,407 @@
+{
+  "name": "Slip2Go · Live · 02-image",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 02-image\n1. Receive → Header Auth: X-Webhook-Key with a private random value.\n2. All Call Slip2Go nodes → separate Header Auth: Authorization with Bearer YOUR_REST_KEY.\n3. Execute workflow, POST the sample from the README to the Test URL.\n4. Before publishing, restrict access and review data retention.",
+        "height": 380,
+        "width": 560,
+        "color": 5
+      },
+      "id": "605b633a-f9af-49de-bce4-954dbbebfc2e",
+      "name": "START HERE",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -440
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## อ่านผลให้ถูกต้อง\n\n**200000** = พบสลิป (ยังไม่เท่ากับผ่านเงื่อนไขร้านค้า)\n**200200** = ผ่านเงื่อนไขที่ส่งไปตรวจ\n**200202** = รับเข้าคิวแล้ว ต้องรอ callback\n**200401–200403 / 200500 / 200501** = ไม่ผ่าน / สลิปปลอม / สลิปซ้ำ\n\nส่ง checkCondition เพื่อตรวจบัญชีผู้รับ จำนวนเงิน วันที่ และสลิปซ้ำ\nHTTP 200 อย่างเดียวใช้อนุมัติชำระเงินไม่ได้\nไม่มี automatic retry เพื่อป้องกันส่งตรวจซ้ำ/ใช้เครดิตซ้ำ",
+        "height": 350,
+        "width": 580,
+        "color": 4
+      },
+      "id": "cbba3141-0b3b-407f-a9d1-724dd85c7137",
+      "name": "RESULT GUIDE",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        540,
+        -440
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "slip2go-demo/image",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "866c6e16-fa3d-406f-b520-c621ad33f99a",
+      "name": "Receive image",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "7def66ff-c928-4e67-8135-ebdd2798b453",
+      "notes": "Use a separate Header Auth credential (X-Webhook-Key) for this private server-to-server webhook.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const mode = \"image\";\nconst field = \"file\";\n// This code runs inside an n8n Code node; mode and field are supplied by the generator.\nconst item = $input.first();\nconst object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);\nconst invalid = (message) => [{ json: { inputValid: false, httpStatus: 400, response: { code: 'INVALID_INPUT', message, state: 'error', slipFound: false, conditionsPassed: false, queued: false, data: null } } }];\nconst body = item.json.body ?? item.json;\nif (!object(body)) return invalid('Send a JSON object or multipart/form-data.');\nlet input = body;\nif (mode !== 'image' && body.payload !== undefined) {\n  if (!object(body.payload)) return invalid('payload must be an object.');\n  input = body.payload;\n}\nlet conditions = mode === 'image' ? (body.payload ?? body.checkCondition ?? {}) : (input.checkCondition ?? {});\nif (mode === 'image' && typeof conditions === 'string') {\n  try { conditions = JSON.parse(conditions); } catch { return invalid('The multipart payload must be valid JSON.'); }\n}\nif (!object(conditions)) return invalid('checkCondition / multipart payload must be an object.');\nconst allowed = ['checkDuplicate', 'checkReceiver', 'checkAmount', 'checkDate'];\nif (Object.keys(conditions).some((key) => !allowed.includes(key))) return invalid('Unknown checkCondition field. Allowed: checkDuplicate, checkReceiver, checkAmount, checkDate.');\nif (conditions.checkDuplicate !== undefined && typeof conditions.checkDuplicate !== 'boolean') return invalid('checkDuplicate must be a boolean.');\nif (conditions.checkReceiver !== undefined && (!Array.isArray(conditions.checkReceiver) || conditions.checkReceiver.length === 0 || !conditions.checkReceiver.every((r) => object(r) && Object.keys(r).length > 0))) return invalid('checkReceiver must be a non-empty array of receiver objects.');\nfor (const key of ['checkAmount', 'checkDate']) {\n  if (conditions[key] !== undefined && !object(conditions[key])) return invalid(`${key} must be an object.`);\n}\nconst requestId = typeof body.requestId === 'string' ? body.requestId.slice(0, 200) : null;\nif (mode === 'image') {\n  // n8n may use file0 when the multipart parser returns an array.\n  const binary = item.binary ?? {};\n  const keys = Object.keys(binary);\n  if (keys.length !== 1 || !['file', 'file0'].includes(keys[0])) return invalid('Upload exactly one multipart file with the field name file.');\n  const file = binary[keys[0]];\n  if (!['image/jpeg', 'image/png'].includes(file.mimeType)) return invalid('Use a JPEG or PNG image with its correct MIME type.');\n  return [{ json: { inputValid: true, conditions, requestId }, binary: { file } }];\n}\nif (typeof input[field] !== 'string' || !input[field].trim()) return invalid(`${field} must be a non-empty string.`);\nconst value = input[field].trim();\nif (mode === 'image-url') {\n  // The image is fetched by Slip2Go. Credentials in URLs are deliberately rejected.\n  if (!/^https?:\\/\\/[^\\s/@?#]+(?:[/?#][^\\s]*)?$/i.test(value)) return invalid('imageUrl must be a public HTTP(S) URL without embedded credentials.');\n}\nif (mode === 'base64') {\n  const match = value.match(/^data:image\\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/);\n  if (!match || match[2].length % 4 !== 0) return invalid('imageBase64 must be a complete data:image/png;base64,... or data:image/jpeg;base64,... value.');\n}\nconst payload = { [field]: value };\nif (Object.keys(conditions).length) payload.checkCondition = conditions;\nreturn [{ json: { inputValid: true, apiBody: { payload }, requestId } }];\n"
+      },
+      "id": "5bdb394d-9581-4b4f-b306-97080006d27c",
+      "name": "Validate Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "94782232-f74e-4058-8188-48b536ee6c1d",
+              "leftValue": "={{ $json.inputValid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4b982d40-8a43-4227-afb9-fdd9fc84ed12",
+      "name": "Input Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://connect.slip2go.com/api/verify-slip/qr-image/info",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "options": {
+          "timeout": 60000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "file"
+            }
+          ]
+        }
+      },
+      "id": "91c77cea-cd0e-4c8b-9175-db028fb2ef11",
+      "name": "Call Slip2Go",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        40
+      ],
+      "onError": "continueErrorOutput",
+      "retryOnFail": false,
+      "notes": "เลือก Header Auth: Slip2Go REST API",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "40fd9fca-35ae-41c5-88d5-0001d5756145",
+              "leftValue": "={{ Object.keys($json.conditions).length > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6a73107f-fafa-4310-864f-f20c922d3702",
+      "name": "Image Has Conditions?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        700,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://connect.slip2go.com/api/verify-slip/qr-image/info",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "options": {
+          "timeout": 60000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "file"
+            },
+            {
+              "parameterType": "formData",
+              "name": "payload",
+              "value": "={{ JSON.stringify($json.conditions) }}"
+            }
+          ]
+        }
+      },
+      "id": "e9f9730a-8435-4818-8be8-19813bcc00e8",
+      "name": "Call Slip2Go With Conditions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        -200
+      ],
+      "onError": "continueErrorOutput",
+      "retryOnFail": false,
+      "notes": "เลือก Header Auth: Slip2Go REST API",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const mode = \"image\";\nconst raw = $input.first().json;\nconst body = raw.body;\nconst status = Number(raw.statusCode);\nconst transportOk = Number.isInteger(status) && status >= 200 && status < 300;\nconst validBody = body !== null && typeof body === 'object' && !Array.isArray(body) && /^\\d{6}$/.test(String(body.code));\nconst code = validBody ? String(body.code) : 'INVALID_UPSTREAM_RESPONSE';\nconst data = validBody ? (body.data ?? null) : null;\nconst hasData = data !== null && typeof data === 'object' && !Array.isArray(data);\nconst queueId = hasData && typeof data.queueId === 'string' && data.queueId.trim() ? data.queueId : null;\nconst queued = transportOk && mode === 'queue' && code === '200202' && queueId !== null;\nconst slipFound = transportOk && mode !== 'queue' && hasData && ['200000', '200200'].includes(code);\nconst conditionsPassed = slipFound && code === '200200';\nconst states = { '200406': 'unsupported_qr', '200401': 'receiver_mismatch', '200402': 'amount_mismatch', '200403': 'date_mismatch', '200404': 'not_found', '200500': 'fraud', '200501': 'duplicate', '200502': 'bank_error' };\nconst malformed = !validBody || (code === '200202' && !queued) || (['200000', '200200'].includes(code) && !slipFound);\nconst state = !transportOk || malformed ? 'error' : queued ? 'queued' : conditionsPassed ? 'valid' : slipFound ? 'found' : (states[code] ?? 'error');\nconst httpStatus = !Number.isInteger(status) || status < 200 || status >= 600 || (status >= 300 && status < 400) || malformed ? 502 : status;\nreturn [{ json: { httpStatus, response: {\n  code, message: validBody && typeof body.message === 'string' ? body.message : 'Unexpected response from Slip2Go.',\n  state, slipFound, conditionsPassed, queued, queueId,\n  requestId: $('Validate Input').first().json.requestId ?? null,\n  data,\n} } }];\n"
+      },
+      "id": "24f74b3a-9c4e-4858-832b-e1cc7c59e6ab",
+      "name": "Read API Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1240,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { httpStatus: 502, response: { code: 'UPSTREAM_UNAVAILABLE', message: 'Slip2Go request failed or timed out. The processing outcome may be unknown; do not retry automatically.', state: 'error', slipFound: false, conditionsPassed: false, queued: false, data: null } } }];"
+      },
+      "id": "4237349c-27ac-4f80-bffb-5d9beeba9291",
+      "name": "Network Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1240,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.response }}",
+        "options": {
+          "responseCode": "={{ $json.httpStatus }}"
+        }
+      },
+      "id": "5e11a2df-de79-4a95-8697-9c65ab2c2b75",
+      "name": "Return Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1500,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Input Valid?": {
+      "main": [
+        [
+          {
+            "node": "Image Has Conditions?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Image Has Conditions?": {
+      "main": [
+        [
+          {
+            "node": "Call Slip2Go With Conditions",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call Slip2Go",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Slip2Go With Conditions": {
+      "main": [
+        [
+          {
+            "node": "Read API Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Network Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Input": {
+      "main": [
+        [
+          {
+            "node": "Input Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Slip2Go": {
+      "main": [
+        [
+          {
+            "node": "Read API Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Network Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read API Result": {
+      "main": [
+        [
+          {
+            "node": "Return Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Network Error": {
+      "main": [
+        [
+          {
+            "node": "Return Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Receive image": {
+      "main": [
+        [
+          {
+            "node": "Validate Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Bangkok",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "executionTimeout": 120
+  },
+  "pinData": {},
+  "tags": []
+}

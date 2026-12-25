@@ -1,0 +1,384 @@
+{
+  "name": "Slip2Go · Live · 05-queue",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 05-queue\n1. Receive → Header Auth: X-Webhook-Key with a private random value.\n2. All Call Slip2Go nodes → separate Header Auth: Authorization with Bearer YOUR_QUEUE_KEY.\n3. Execute workflow, POST the sample from the README to the Test URL.\n4. Before publishing, restrict access and review data retention. Configure callback allowlist and register its URL first.",
+        "height": 380,
+        "width": 560,
+        "color": 5
+      },
+      "id": "27802d8f-3c71-4a0a-a657-1f768732cb67",
+      "name": "START HERE",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -440
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## อ่านผลให้ถูกต้อง\n\n**200000** = พบสลิป (ยังไม่เท่ากับผ่านเงื่อนไขร้านค้า)\n**200200** = ผ่านเงื่อนไขที่ส่งไปตรวจ\n**200202** = รับเข้าคิวแล้ว ต้องรอ callback\n**200401–200403 / 200500 / 200501** = ไม่ผ่าน / สลิปปลอม / สลิปซ้ำ\n\nส่ง checkCondition เพื่อตรวจบัญชีผู้รับ จำนวนเงิน วันที่ และสลิปซ้ำ\nHTTP 200 อย่างเดียวใช้อนุมัติชำระเงินไม่ได้\nไม่มี automatic retry เพื่อป้องกันส่งตรวจซ้ำ/ใช้เครดิตซ้ำ",
+        "height": 350,
+        "width": 580,
+        "color": 4
+      },
+      "id": "2c51aeaf-50dc-443b-8d67-a0514b521c65",
+      "name": "RESULT GUIDE",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        540,
+        -440
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "slip2go-demo/queue",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "8f2f2696-9687-4ab4-b804-3904cbd29e33",
+      "name": "Receive queue",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "3b8d9a81-d47f-4041-b618-4a0efdd755e4",
+      "notes": "Use a separate Header Auth credential (X-Webhook-Key) for this private server-to-server webhook.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const mode = \"queue\";\nconst field = \"qrCode\";\n// This code runs inside an n8n Code node; mode and field are supplied by the generator.\nconst item = $input.first();\nconst object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);\nconst invalid = (message) => [{ json: { inputValid: false, httpStatus: 400, response: { code: 'INVALID_INPUT', message, state: 'error', slipFound: false, conditionsPassed: false, queued: false, data: null } } }];\nconst body = item.json.body ?? item.json;\nif (!object(body)) return invalid('Send a JSON object or multipart/form-data.');\nlet input = body;\nif (mode !== 'image' && body.payload !== undefined) {\n  if (!object(body.payload)) return invalid('payload must be an object.');\n  input = body.payload;\n}\nlet conditions = mode === 'image' ? (body.payload ?? body.checkCondition ?? {}) : (input.checkCondition ?? {});\nif (mode === 'image' && typeof conditions === 'string') {\n  try { conditions = JSON.parse(conditions); } catch { return invalid('The multipart payload must be valid JSON.'); }\n}\nif (!object(conditions)) return invalid('checkCondition / multipart payload must be an object.');\nconst allowed = ['checkDuplicate', 'checkReceiver', 'checkAmount', 'checkDate'];\nif (Object.keys(conditions).some((key) => !allowed.includes(key))) return invalid('Unknown checkCondition field. Allowed: checkDuplicate, checkReceiver, checkAmount, checkDate.');\nif (conditions.checkDuplicate !== undefined && typeof conditions.checkDuplicate !== 'boolean') return invalid('checkDuplicate must be a boolean.');\nif (conditions.checkReceiver !== undefined && (!Array.isArray(conditions.checkReceiver) || conditions.checkReceiver.length === 0 || !conditions.checkReceiver.every((r) => object(r) && Object.keys(r).length > 0))) return invalid('checkReceiver must be a non-empty array of receiver objects.');\nfor (const key of ['checkAmount', 'checkDate']) {\n  if (conditions[key] !== undefined && !object(conditions[key])) return invalid(`${key} must be an object.`);\n}\nconst requestId = typeof body.requestId === 'string' ? body.requestId.slice(0, 200) : null;\nif (mode === 'image') {\n  // n8n may use file0 when the multipart parser returns an array.\n  const binary = item.binary ?? {};\n  const keys = Object.keys(binary);\n  if (keys.length !== 1 || !['file', 'file0'].includes(keys[0])) return invalid('Upload exactly one multipart file with the field name file.');\n  const file = binary[keys[0]];\n  if (!['image/jpeg', 'image/png'].includes(file.mimeType)) return invalid('Use a JPEG or PNG image with its correct MIME type.');\n  return [{ json: { inputValid: true, conditions, requestId }, binary: { file } }];\n}\nif (typeof input[field] !== 'string' || !input[field].trim()) return invalid(`${field} must be a non-empty string.`);\nconst value = input[field].trim();\nif (mode === 'image-url') {\n  // The image is fetched by Slip2Go. Credentials in URLs are deliberately rejected.\n  if (!/^https?:\\/\\/[^\\s/@?#]+(?:[/?#][^\\s]*)?$/i.test(value)) return invalid('imageUrl must be a public HTTP(S) URL without embedded credentials.');\n}\nif (mode === 'base64') {\n  const match = value.match(/^data:image\\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/);\n  if (!match || match[2].length % 4 !== 0) return invalid('imageBase64 must be a complete data:image/png;base64,... or data:image/jpeg;base64,... value.');\n}\nconst payload = { [field]: value };\nif (Object.keys(conditions).length) payload.checkCondition = conditions;\nreturn [{ json: { inputValid: true, apiBody: { payload }, requestId } }];\n"
+      },
+      "id": "68f432f6-f6f3-4fa6-9b0e-a433d9ecc8c0",
+      "name": "Validate Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a1c82059-d57f-46d1-857d-59f61cce4ca2",
+              "leftValue": "={{ $json.inputValid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b9c3ac08-11ca-41ce-b3a8-113a443da590",
+      "name": "Input Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://connect.slip2go.com/api/queue/verify-slip/qr-code",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "options": {
+          "timeout": 60000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.apiBody }}"
+      },
+      "id": "9b81bc07-27c9-4e4d-9287-a5a60f935dbe",
+      "name": "Call Slip2Go",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        -80
+      ],
+      "onError": "continueErrorOutput",
+      "retryOnFail": false,
+      "notes": "เลือก Header Auth: Slip2Go Queue API",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const mode = \"queue\";\nconst raw = $input.first().json;\nconst body = raw.body;\nconst status = Number(raw.statusCode);\nconst transportOk = Number.isInteger(status) && status >= 200 && status < 300;\nconst validBody = body !== null && typeof body === 'object' && !Array.isArray(body) && /^\\d{6}$/.test(String(body.code));\nconst code = validBody ? String(body.code) : 'INVALID_UPSTREAM_RESPONSE';\nconst data = validBody ? (body.data ?? null) : null;\nconst hasData = data !== null && typeof data === 'object' && !Array.isArray(data);\nconst queueId = hasData && typeof data.queueId === 'string' && data.queueId.trim() ? data.queueId : null;\nconst queued = transportOk && mode === 'queue' && code === '200202' && queueId !== null;\nconst slipFound = transportOk && mode !== 'queue' && hasData && ['200000', '200200'].includes(code);\nconst conditionsPassed = slipFound && code === '200200';\nconst states = { '200406': 'unsupported_qr', '200401': 'receiver_mismatch', '200402': 'amount_mismatch', '200403': 'date_mismatch', '200404': 'not_found', '200500': 'fraud', '200501': 'duplicate', '200502': 'bank_error' };\nconst malformed = !validBody || (code === '200202' && !queued) || (['200000', '200200'].includes(code) && !slipFound);\nconst state = !transportOk || malformed ? 'error' : queued ? 'queued' : conditionsPassed ? 'valid' : slipFound ? 'found' : (states[code] ?? 'error');\nconst httpStatus = !Number.isInteger(status) || status < 200 || status >= 600 || (status >= 300 && status < 400) || malformed ? 502 : status;\nreturn [{ json: { httpStatus, response: {\n  code, message: validBody && typeof body.message === 'string' ? body.message : 'Unexpected response from Slip2Go.',\n  state, slipFound, conditionsPassed, queued, queueId,\n  requestId: $('Validate Input').first().json.requestId ?? null,\n  data,\n} } }];\n"
+      },
+      "id": "4e611570-e8fd-450e-960f-920736a23b10",
+      "name": "Read API Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { httpStatus: 502, response: { code: 'UPSTREAM_UNAVAILABLE', message: 'Slip2Go request failed or timed out. The processing outcome may be unknown; do not retry automatically.', state: 'error', slipFound: false, conditionsPassed: false, queued: false, data: null } } }];"
+      },
+      "id": "31496b8b-ef0b-4e8e-af8c-752b80806650",
+      "name": "Network Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.response }}",
+        "options": {
+          "responseCode": "={{ $json.httpStatus }}"
+        }
+      },
+      "id": "53245b33-15a1-418e-8e71-059712696c45",
+      "name": "Return Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Callback\nReplace 192.0.2.1 with the current sender IP supplied by Slip2Go. Validate your trusted proxy configuration and test blocked sources. After publishing register the callback Production URL in Slip2Go. Match queueId and persist before ACK. No automatic fulfilment.",
+        "height": 410,
+        "width": 570,
+        "color": 6
+      },
+      "id": "109e3e8c-b4c7-4bee-9025-8d155d9bd6cb",
+      "name": "CALLBACK SETUP",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## ต่อระบบร้านค้าจาก Callback Result\n\nข้อมูลอยู่ใน **response** พร้อม code, state, data และ queueId\nเพิ่มฐานข้อมูล durable ก่อน ACK ถ้าต้องการรับประกันการส่งต่องาน\nตั้ง unique key ที่ queueId/transaction เพื่อกัน callback ซ้ำก่อนมี side effect\n\nตัวอย่างนี้ไม่อนุมัติออเดอร์ ไม่โอนเงิน และไม่ส่งต่อไปบุคคลอื่น\nExecution history ไม่ใช่ฐานข้อมูลธุรกรรมถาวร\nตั้ง retention ให้เหมาะสม เพราะผลตรวจมีข้อมูลสลิป",
+        "height": 350,
+        "width": 580,
+        "color": 3
+      },
+      "id": "44dd59eb-5236-4c12-ac21-9f309037c5d5",
+      "name": "CALLBACK PROCESSING",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        540,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "slip2go-demo/queue/callback",
+        "responseMode": "responseNode",
+        "options": {
+          "ipWhitelist": "192.0.2.1"
+        }
+      },
+      "id": "856218d8-41cb-4416-a04f-5aa3c3439341",
+      "name": "Receive Queue Callback",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        960
+      ],
+      "webhookId": "a2df2bcb-42aa-4bdc-af20-f66a6ab13224",
+      "notes": "Replace reserved test IP with the confirmed Slip2Go sender IP before publishing. Never leave it empty.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Origin filtering is performed by the Webhook node, before this code executes.\nconst envelope = $input.first().json.body;\nconst object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);\n// Live Queue callbacks wrap the documented result in one additional data object.\n// Keep supporting direct result envelopes and raw URL-registration probes.\nconst body = object(envelope) && envelope.code === undefined && object(envelope.data) &&\n  /^\\d{6}$/.test(String(envelope.data.code)) ? envelope.data : envelope;\n// The service's URL registration probe is a raw slip object without a status code.\n// Acknowledge that shape, but never infer payment success or conditions from it.\nconst rawSlip = object(body) && body.code === undefined &&\n  typeof body.decode === 'string' && typeof body.transRef === 'string' &&\n  typeof body.dateTime === 'string' && ['string', 'number'].includes(typeof body.amount) &&\n  object(body.receiver) && object(body.sender) &&\n  (typeof body.referenceId === 'string' || typeof body.queueId === 'string');\nif (rawSlip) {\n  const queueId = typeof body.queueId === 'string' && body.queueId.trim() ? body.queueId : null;\n  return [{ json: {\n    httpStatus: 200,\n    ack: { received: true, queueId },\n    response: {\n      code: 'CALLBACK_STATUS_MISSING',\n      message: 'Received a slip-shaped callback without a status code. This may be a URL registration probe; do not approve an order.',\n      state: 'unclassified', slipFound: false, conditionsPassed: false, queued: false,\n      queueId, requiresReview: true, data: body,\n    },\n  } }];\n}\nif (!object(body) || !/^\\d{6}$/.test(String(body.code)) || String(body.code) === '200202') {\n  return [{ json: { httpStatus: 400, ack: { received: false, message: 'Expected a final Slip2Go callback result.' } } }];\n}\nconst code = String(body.code);\nconst data = object(body.data) ? body.data : null;\nconst queueId = data && typeof data.queueId === 'string' && data.queueId.trim() ? data.queueId : null;\nconst slipFound = queueId !== null && ['200000', '200200'].includes(code);\nconst conditionsPassed = slipFound && code === '200200';\nconst states = { '200406': 'unsupported_qr', '200401': 'receiver_mismatch', '200402': 'amount_mismatch', '200403': 'date_mismatch', '200404': 'not_found', '200500': 'fraud', '200501': 'duplicate', '200502': 'bank_error' };\nconst state = queueId === null ? 'uncorrelated' : conditionsPassed ? 'valid' : slipFound ? 'found' : (states[code] ?? 'error');\nreturn [{ json: {\n  httpStatus: 200,\n  ack: { received: true, queueId },\n  response: { code, message: typeof body.message === 'string' ? body.message : '', state, slipFound, conditionsPassed, queued: false, queueId, data },\n} }];\n"
+      },
+      "id": "ade4357a-32a1-4410-a6cc-68183351c59e",
+      "name": "Callback Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        960
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.ack }}",
+        "options": {
+          "responseCode": "={{ $json.httpStatus }}"
+        }
+      },
+      "id": "8f38d7ad-3490-41e4-a8f8-c732fc4ecca6",
+      "name": "Acknowledge Callback",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        680,
+        960
+      ]
+    }
+  ],
+  "connections": {
+    "Validate Input": {
+      "main": [
+        [
+          {
+            "node": "Input Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input Valid?": {
+      "main": [
+        [
+          {
+            "node": "Call Slip2Go",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Slip2Go": {
+      "main": [
+        [
+          {
+            "node": "Read API Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Network Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read API Result": {
+      "main": [
+        [
+          {
+            "node": "Return Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Network Error": {
+      "main": [
+        [
+          {
+            "node": "Return Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Receive Queue Callback": {
+      "main": [
+        [
+          {
+            "node": "Callback Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Callback Result": {
+      "main": [
+        [
+          {
+            "node": "Acknowledge Callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Receive queue": {
+      "main": [
+        [
+          {
+            "node": "Validate Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Bangkok",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "executionTimeout": 120
+  },
+  "pinData": {},
+  "tags": []
+}

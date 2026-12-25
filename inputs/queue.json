@@ -1,0 +1,6 @@
+{
+  "qrCode": "REPLACE_QR_TEXT",
+  "checkCondition": {
+    "checkDuplicate": true
+  }
+}

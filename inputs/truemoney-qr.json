@@ -1,0 +1,6 @@
+{
+  "qrCode": "REPLACE_WALLET_QR",
+  "checkCondition": {
+    "checkDuplicate": true
+  }
+}
